@@ -4,7 +4,7 @@
 #
 # Usage:
 #   sbatch shell_files/analyze.sh                                                  # $RUN_ROOT/full
-#   sbatch shell_files/analyze.sh --run-dir /scratch/alpine/tejo9855/neurosym/smoke
+#   sbatch shell_files/analyze.sh --run-dir /pl/active/blast-data/teagan/neurosym/runs/smoke
 #   sbatch --dependency=afterok:<predicates job id> shell_files/analyze.sh
 #
 # The log directory must exist before submission:
@@ -26,7 +26,7 @@ set -euo pipefail
 PROJECT_ROOT="/projects/tejo9855/neurosym-final-proj"
 ENV_NAME="neurosym-slop"
 ENTRYPOINT="scripts/analyze.py"
-RUN_ROOT="/scratch/alpine/$USER/neurosym"
+RUN_ROOT="/pl/active/blast-data/teagan/neurosym/runs"
 
 # 1. Provenance
 echo "job:  ${SLURM_JOB_ID:-none} on $(hostname)"

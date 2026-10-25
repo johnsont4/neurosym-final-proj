@@ -7,6 +7,7 @@ set -euo pipefail
 PROJECT_ROOT="/projects/tejo9855/neurosym-final-proj"
 ENV_NAME="neurosym-slop"
 export HF_HOME="/scratch/alpine/$USER/hf_cache"
+DATA_DIR="/pl/active/blast-data/teagan/neurosym/data/helpsteer2"
 
 cd "$PROJECT_ROOT"
 module load miniforge
@@ -20,6 +21,7 @@ mamba activate "$ENV_NAME"
 pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 
-# Cache dataset + models now (compile nodes have internet).
-PYTHONPATH="$PROJECT_ROOT" python scripts/prefetch.py
+# Dataset to PetaLibrary, model weights to the scratch HF cache (compile nodes have internet).
+mkdir -p "$DATA_DIR"
+PYTHONPATH="$PROJECT_ROOT" python scripts/prefetch.py --data-dir "$DATA_DIR"
 python -c "import torch; print('torch', torch.__version__, 'cuda build', torch.version.cuda)"

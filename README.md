@@ -19,7 +19,7 @@ acompile && bash shell_files/setup_env.sh            # once
 module load slurm/blanca && mkdir -p shell_files/job_logs
 
 # smoke test (50 pairs per split)
-SMOKE=/scratch/alpine/$USER/neurosym/smoke
+SMOKE=/pl/active/blast-data/teagan/neurosym/runs/smoke
 jid=$(sbatch --parsable shell_files/score_predicates.sh --limit 50 --run-dir $SMOKE)
 sbatch --dependency=afterok:$jid shell_files/analyze.sh --run-dir $SMOKE
 
@@ -28,4 +28,6 @@ jid=$(sbatch --parsable shell_files/score_predicates.sh)
 sbatch --dependency=afterok:$jid shell_files/analyze.sh
 ```
 
-Results land in `<run-dir>/results/` (`summary.md` first).
+Data and runs live on PetaLibrary: HelpSteer2 in `/pl/active/blast-data/teagan/neurosym/data/helpsteer2/`, runs in
+`/pl/active/blast-data/teagan/neurosym/runs/{smoke,full}/` with results in `results/` (`summary.md` first).
+Model weights stay in the scratch HF cache (`/scratch/alpine/$USER/hf_cache`).

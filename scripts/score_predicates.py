@@ -21,6 +21,7 @@ from slop.segment import split_sentences
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", required=True, type=Path)
+    ap.add_argument("--data-dir", required=True, type=Path, help="local HelpSteer2 copy from prefetch.py")
     ap.add_argument("--limit", type=int, default=None, help="pairs per split, for smoke tests")
     ap.add_argument("--window", type=int, default=40,
                     help="Redundant(s_i) looks back at most this many sentences")
@@ -31,8 +32,8 @@ def main():
     out = {k: args.run_dir / f"{k}.parquet" for k in ["pairs", "responses", "sentences", "redundancy_pairs"]}
 
     if not out["responses"].exists():
-        pairs = load_pairs(args.limit)
-        responses = load_responses(pairs)
+        pairs = load_pairs(args.data_dir, args.limit)
+        responses = load_responses(pairs, args.data_dir)
         print(f"{len(pairs)} pairs ({pairs.split.value_counts().to_dict()}), {len(responses)} responses")
         print(f"attribute join missing: {responses.helpfulness.isna().sum()}")
         pairs.to_parquet(out["pairs"])

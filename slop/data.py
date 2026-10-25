@@ -1,11 +1,14 @@
-"""HelpSteer2-Preference pairs and per-response HelpSteer2 attribute ratings."""
+"""HelpSteer2-Preference pairs and per-response HelpSteer2 attribute ratings.
+
+Files are read from a local copy (data_dir) made by scripts/prefetch.py.
+"""
 import gzip
 import hashlib
 import json
 import re
+from pathlib import Path
 
 import pandas as pd
-from huggingface_hub import hf_hub_download
 
 REPO = "nvidia/HelpSteer2"
 FILES = ["preference/preference.jsonl.gz", "train.jsonl.gz", "validation.jsonl.gz"]
@@ -15,9 +18,8 @@ ATTRIBUTES = ["helpfulness", "correctness", "coherence", "complexity", "verbosit
 _TURN = re.compile(r"<extra_id_1>(User|Assistant)\n")
 
 
-def _read_jsonl_gz(filename):
-    path = hf_hub_download(REPO, filename, repo_type="dataset")
-    with gzip.open(path, "rt") as f:
+def _read_jsonl_gz(data_dir, filename):
+    with gzip.open(Path(data_dir) / filename, "rt") as f:
         return [json.loads(line) for line in f]
 
 
@@ -34,12 +36,12 @@ def response_id(prompt, response):
     return hashlib.sha1(f"{prompt}\x00{response}".encode()).hexdigest()[:16]
 
 
-def load_pairs(limit=None):
+def load_pairs(data_dir, limit=None):
     """Non-tie preference pairs. y=1 means response_1 was preferred.
 
     limit keeps the first `limit` pairs of each split (for smoke tests).
     """
-    df = pd.DataFrame(_read_jsonl_gz(FILES[0]))
+    df = pd.DataFrame(_read_jsonl_gz(data_dir, FILES[0]))
     df = df[["split", "prompt", "response_1", "response_2", "preference_strength"]]
     df["pair_id"] = df.index
     df["strength"] = df.pop("preference_strength").astype(int)
@@ -54,7 +56,7 @@ def load_pairs(limit=None):
     return df
 
 
-def load_responses(pairs):
+def load_responses(pairs, data_dir):
     """One row per unique response, with the last user turn and attribute ratings."""
     rows = pd.concat([
         pairs[["prompt", "response_1", "rid_1"]].set_axis(["prompt", "response", "response_id"], axis=1),
@@ -62,7 +64,7 @@ def load_responses(pairs):
     ]).drop_duplicates("response_id").reset_index(drop=True)
     rows["query"] = rows.prompt.map(last_user_turn)
 
-    attrs = pd.DataFrame(_read_jsonl_gz(FILES[1]) + _read_jsonl_gz(FILES[2]))
+    attrs = pd.DataFrame(_read_jsonl_gz(data_dir, FILES[1]) + _read_jsonl_gz(data_dir, FILES[2]))
     attrs["response_id"] = [response_id(p, r) for p, r in zip(attrs.prompt, attrs.response)]
     attrs = attrs.drop_duplicates("response_id")[["response_id"] + ATTRIBUTES]
     return rows.merge(attrs, on="response_id", how="left")

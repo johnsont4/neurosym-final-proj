@@ -3,7 +3,7 @@
 #
 # Usage:
 #   sbatch shell_files/score_predicates.sh                       # full run -> $RUN_ROOT/full
-#   sbatch shell_files/score_predicates.sh --limit 50 --run-dir /scratch/alpine/tejo9855/neurosym/smoke
+#   sbatch shell_files/score_predicates.sh --limit 50 --run-dir /pl/active/blast-data/teagan/neurosym/runs/smoke
 #
 # Stages skip if their output exists, so resubmitting after a timeout resumes.
 #
@@ -27,7 +27,8 @@ set -euo pipefail
 PROJECT_ROOT="/projects/tejo9855/neurosym-final-proj"
 ENV_NAME="neurosym-slop"
 ENTRYPOINT="scripts/score_predicates.py"
-RUN_ROOT="/scratch/alpine/$USER/neurosym"
+DATA_DIR="/pl/active/blast-data/teagan/neurosym/data/helpsteer2"
+RUN_ROOT="/pl/active/blast-data/teagan/neurosym/runs"
 
 # 1. Provenance
 echo "job:  ${SLURM_JOB_ID:-none} on $(hostname)"
@@ -59,4 +60,4 @@ export HF_HOME="/scratch/alpine/$USER/hf_cache"
 export PYTHONPATH="$PROJECT_ROOT"
 
 # 6. Run. A later --run-dir in "$@" overrides the default (argparse keeps the last one).
-python "$ENTRYPOINT" --run-dir "$RUN_ROOT/full" "$@"
+python "$ENTRYPOINT" --data-dir "$DATA_DIR" --run-dir "$RUN_ROOT/full" "$@"
