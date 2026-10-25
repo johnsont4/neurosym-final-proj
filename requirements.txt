@@ -1,0 +1,10 @@
+# torch is installed separately from the cu128 index (Blanca driver supports CUDA <= 12.8); see shell_files/setup_env.sh
+transformers>=4.45,<5
+huggingface_hub
+pandas
+pyarrow
+scikit-learn
+scipy
+pysbd
+tqdm
+tabulate

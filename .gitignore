@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+shell_files/job_logs/*
+!shell_files/job_logs/.gitkeep
+*.parquet
+results/
