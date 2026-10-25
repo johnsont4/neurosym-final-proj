@@ -29,16 +29,18 @@ RULES = BASE_RULES + ["slop"]
 SEED = 0
 
 
-def feature_sets(rules=RULES):
-    s = [f"{r}_sum" for r in rules]
-    m = [f"{r}_mean" for r in rules]
-    return {
-        "length": ["log_words"],
-        "rules_sum": s,
-        "rules_mean": m,
-        "rules_sum+length": s + ["log_words"],
-        "rules_mean+length": m + ["log_words"],
-    }
+def feature_sets(rules=BASE_RULES):
+    """Slop is kept out of the multi-rule sets: it is a function of the base rules, and
+    including it makes their coefficients uninterpretable. It gets its own models."""
+    sets = {"length": ["log_words"]}
+    for agg in ["sum", "mean"]:
+        cols = [f"{r}_{agg}" for r in rules]
+        sets[f"rules_{agg}"] = cols
+        sets[f"rules_{agg}+length"] = cols + ["log_words"]
+    for single in ["redundant", "slop"]:
+        for agg in ["sum", "mean"]:
+            sets[f"{single}_{agg}+length"] = [f"{single}_{agg}", "log_words"]
+    return sets
 
 
 class BTLinear:
@@ -124,7 +126,9 @@ def chosen_rejected(pairs, table):
 
 
 def qualitative(s, red, responses, k=25):
-    q = responses.set_index("response_id")["query"]
+    r_idx = responses.set_index("response_id")
+    # Show each rule's actual premise: instruction-only for Restates, last + first turn for Irrelevant.
+    q_col = {"restates": "q_restates", "irrelevant": "q_relevance"}
     best_j = red.loc[red.groupby(["response_id", "i"]).p.idxmax(), ["response_id", "i", "j"]]
     s = s.merge(best_j, left_on=["response_id", "sent_idx"], right_on=["response_id", "i"], how="left")
     text = s.set_index(["response_id", "sent_idx"]).text
@@ -133,7 +137,8 @@ def qualitative(s, red, responses, k=25):
     for rule in RULES:
         lines.append(f"\n## {rule}\n")
         for _, r in s.nlargest(k, rule).iterrows():
-            lines.append(f"- **{r[rule]:.3f}** | Q: {clip(q[r.response_id], 200)!r}")
+            q = r_idx.at[r.response_id, q_col.get(rule, "query")]
+            lines.append(f"- **{r[rule]:.3f}** | Q: {clip(q, 200)!r}")
             lines.append(f"  - S{r.sent_idx}: {clip(r.text, 300)!r}")
             if rule == "redundant" and not pd.isna(r.j):
                 lines.append(f"  - entailed by S{int(r.j)}: {clip(text[(r.response_id, int(r.j))], 300)!r}")
@@ -141,7 +146,7 @@ def qualitative(s, red, responses, k=25):
 
 
 def hand_label_sample(s, responses, n=100):
-    q = responses.set_index("response_id")["query"]
+    q = responses.set_index("response_id")["q_relevance"]  # includes the first turn for context
     sample = s.sample(min(n, len(s)), random_state=SEED).copy()
     sample["uid"] = sample.response_id + ":" + sample.sent_idx.astype(str)
     by_resp = s.groupby("response_id").text.apply(list)
@@ -169,7 +174,7 @@ def main():
     val = pairs[pairs.split == "val"].reset_index(drop=True)
     heldout_pairs = pd.concat([train, val], ignore_index=True)
 
-    s = sentence_rules(sentences, red)
+    s = sentence_rules(sentences, red, responses)
     feats = response_features(s, responses)
 
     rule_stats = pd.DataFrame({
@@ -178,14 +183,13 @@ def main():
 
     models, coefs, heldout = run_models(train, val, feats, feature_sets())
 
-    # Drop-one ablations: remove the rule's own features and its term in Slop.
+    # Drop-one ablations over the multi-rule sets.
     abl = []
     full = models.set_index("model")
     for rule in BASE_RULES:
-        kept = [r for r in RULES if r != rule]
-        f_abl = response_features(sentence_rules(sentences, red, drop=(rule,)), responses)
-        sets = {k: v for k, v in feature_sets(kept).items() if k != "length"}
-        m, _, _ = run_models(train, val, f_abl, sets)
+        kept = [r for r in BASE_RULES if r != rule]
+        sets = {k: v for k, v in feature_sets(kept).items() if k.startswith("rules_")}
+        m, _, _ = run_models(train, val, feats, sets)
         m.insert(0, "dropped", rule)
         m["cv_delta"] = m.cv_acc - m.model.map(full.cv_acc)
         m["val_delta"] = m.val_acc - m.model.map(full.val_acc)
@@ -211,7 +215,7 @@ def main():
     # Where do the rules disagree with people? Attribute gaps (chosen - rejected), split by agreement.
     gaps = ch - rj
     profile = []
-    for name in ["rules_sum", "rules_mean", "rules_mean+length"]:
+    for name in ["rules_sum", "rules_mean", "rules_mean+length", "redundant_mean+length"]:
         for agree, g in gaps.groupby(correct[name].map({True: "agree", False: "disagree"})):
             profile.append({"model": name, "rules_vs_human": agree, "n": len(g), **g.mean().to_dict()})
     profile = pd.DataFrame(profile)
@@ -236,7 +240,9 @@ def main():
         "# Prelim results\n",
         f"Pairs: {len(train)} train, {len(val)} val (ties dropped). Responses: {len(responses)}. "
         f"Sentences: {len(s)}. Redundancy NLI pairs: {len(red)}.\n",
-        "Held-out = 5-fold out-of-fold on train + val.\n",
+        "Held-out = 5-fold out-of-fold on train + val. Irrelevant is z-scored within prompt; "
+        "Restates is off for transform tasks "
+        f"({responses.transform_task.mean():.1%} of responses).\n",
         "## Rule firing rates (sentence level)\n", md(rule_stats), "",
         "## Rules-only vs length-only (Bradley-Terry, linear)\n", md(models, index=False), "",
         "## Standardized coefficients (positive = more of this feature is preferred)\n",

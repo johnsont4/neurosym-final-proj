@@ -7,6 +7,8 @@ Writes to --run-dir:
   redundancy_pairs.parquet   response_id, i, j, p = Entails(s_j, s_i) for j in [i - window, i)
 
 Each stage is skipped if its output exists, so a timed-out job can be resubmitted.
+redundancy_pairs.parquet depends only on the responses and the splitter, so it can be
+copied from an earlier run dir to skip the longest stage.
 """
 import argparse
 from pathlib import Path
@@ -47,16 +49,16 @@ def main():
             for k, text in enumerate(split_sentences(resp))
         ]
         s = pd.DataFrame(rows, columns=["response_id", "sent_idx", "text"])
-        s = s.merge(responses[["response_id", "query"]], on="response_id")
+        s = s.merge(responses[["response_id", "q_restates", "q_relevance"]], on="response_id")
         print(f"{len(s)} sentences; per response: {s.groupby('response_id').size().describe().round(1).to_dict()}")
 
         nli = PairScorer(NLI_MODEL, args.device, args.batch_size)
-        s["p_restates"] = entailment_prob(nli, s["query"].tolist(), s.text.tolist(), desc="restates")
+        s["p_restates"] = entailment_prob(nli, s.q_restates.tolist(), s.text.tolist(), desc="restates")
         del nli
         rel = PairScorer(REL_MODEL, args.device, args.batch_size)
-        s["rel_logit"] = relevance_logit(rel, s["query"].tolist(), s.text.tolist())
+        s["rel_logit"] = relevance_logit(rel, s.q_relevance.tolist(), s.text.tolist())
         del rel
-        s.drop(columns="query").to_parquet(out["sentences"])
+        s.drop(columns=["q_restates", "q_relevance"]).to_parquet(out["sentences"])
     s = pd.read_parquet(out["sentences"])
 
     if not out["redundancy_pairs"].exists():
