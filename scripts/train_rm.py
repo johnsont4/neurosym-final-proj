@@ -4,8 +4,7 @@
 
 r_theta is Qwen2.5-0.5B (LoRA) with a scalar head on the last token. f(x) are
 standardized response features from the cached predicate scores (the same rule
-features as scripts/analyze.py, fragment filter included). w and theta train jointly
-with the Bradley-Terry loss. Variants (--model):
+features as scripts/analyze.py, fragment filter included). Variants (--model):
 
   bt                 r_theta only
   length             + w * log_words
@@ -13,15 +12,26 @@ with the Bradley-Terry loss. Variants (--model):
   rules_mean+length  + both
   rules_sum, rules_sum+length
 
+How w is set (--init-w, --feat-lr):
+  linear (default)  w is first fit as a linear Bradley-Terry model (logistic regression)
+                    on the same budget subset, then frozen (--feat-lr 0). The head starts at
+                    zero, so training starts from the linear rule model and r_theta learns
+                    the residual. Run 1 showed why: trained jointly from w = 0, r_theta
+                    (std 2-4 on val) swamped w^T f (std ~0.1) before w could move.
+  zero              w starts at 0 and trains jointly at --feat-lr (run 1).
+Run 1 (runs/v2/rm) used --init-w zero --feat-lr 1e-2 --min-steps 50 --single-seed-above 0.25.
+
 Label budgets subsample the train pairs. For a given seed the subsets are nested
 across budgets and identical across models, so models compare on the same pairs.
 Evaluation is pairwise accuracy on the val split.
 
 Reads pairs/responses/sentences/redundancy_pairs.parquet from --run-dir. Writes to
---out-dir (default <run-dir>/rm):
+--out-dir (default <run-dir>/rm_v2):
   results_<model>.jsonl            one line per (budget, seed); finished runs are skipped,
                                    so resubmitting after a timeout resumes
   preds/<model>_b<budget>_s<seed>.parquet   val rewards per response (r_theta and r)
+Each results line also has linear_val_acc, the val accuracy of the warm-start linear
+model alone (before any neural training), so the linear curve comes for free.
 """
 import argparse
 import json
@@ -35,6 +45,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from peft import LoraConfig, get_peft_model
+from sklearn.linear_model import LogisticRegression
 from transformers import AutoModel, AutoTokenizer
 
 from slop.data import _TURN
@@ -147,6 +158,19 @@ def pair_acc(pairs, preds, col):
     return ((margin > 0) == pairs.y.to_numpy().astype(bool)).astype(float)
 
 
+def pair_feature_diffs(pairs, feats, cols):
+    return feats.loc[pairs.rid_1, cols].to_numpy() - feats.loc[pairs.rid_2, cols].to_numpy()
+
+
+def fit_linear(sub, feats, cols, C):
+    """Linear Bradley-Terry on (already standardized) feature differences. Mirrored copies
+    make it antisymmetric in pair order; no intercept, as in scripts/analyze.py."""
+    X, y = pair_feature_diffs(sub, feats, cols), sub.y.to_numpy()
+    lr = LogisticRegression(fit_intercept=False, C=C, max_iter=1000)
+    lr.fit(np.vstack([X, -X]), np.concatenate([y, 1 - y]))
+    return lr.coef_[0].astype(np.float32)
+
+
 def train_one(name, budget, seed, train, val, token_ids, feats, pad_id, args):
     cols = FEATURES[name]
     device = args.device
@@ -161,12 +185,23 @@ def train_one(name, budget, seed, train, val, token_ids, feats, pad_id, args):
 
     steps = max(math.ceil(args.epochs * n / args.batch_size), args.min_steps)
     model = RewardModel(len(cols), args).to(device)
+    linear_acc = None
+    if cols and args.init_w == "linear":
+        w0 = fit_linear(sub, feats, cols, args.linear_c)
+        with torch.no_grad():
+            model.w.copy_(torch.from_numpy(w0))
+        linear_acc = float(((pair_feature_diffs(val, feats, cols) @ w0 > 0) == val.y.to_numpy().astype(bool)).mean())
+        print(f"  linear warm start w {np.round(w0, 3).tolist()}: val acc {linear_acc:.3f}", flush=True)
     lora_params = [p for p in model.base.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW([
+    groups = [
         {"params": lora_params, "lr": args.lr, "weight_decay": 0.0},
         {"params": model.head.parameters(), "lr": args.lr, "weight_decay": 0.0},
-        {"params": [model.w], "lr": args.feat_lr, "weight_decay": 0.0},
-    ])
+    ]
+    if cols and args.feat_lr > 0:
+        groups.append({"params": [model.w], "lr": args.feat_lr, "weight_decay": 0.0})
+    else:
+        model.w.requires_grad_(False)
+    opt = torch.optim.AdamW(groups)
     warm = max(1, int(0.1 * steps))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda t: min((t + 1) / warm, max(0.0, (steps - t) / max(1, steps - warm))))
@@ -203,7 +238,9 @@ def train_one(name, budget, seed, train, val, token_ids, feats, pad_id, args):
     row = {
         "model": name, "budget": budget, "seed": seed, "n_train": n, "steps": steps,
         "val_acc": correct.mean(), "val_ci": bootstrap_ci(correct, seed),
-        "val_acc_theta_only": correct_theta.mean(), "w": model.w.detach().cpu().tolist(),
+        "val_acc_theta_only": correct_theta.mean(), "linear_val_acc": linear_acc,
+        "w": model.w.detach().cpu().tolist(), "init_w": args.init_w, "feat_lr": args.feat_lr,
+        "sd_r_theta": float(preds.r_theta.std()), "sd_feature_term": float((preds.r - preds.r_theta).std()),
         "features": cols, "final_loss": float(np.mean(losses[-args.log_every:])),
         "minutes": (time.time() - t0) / 60,
     }
@@ -215,19 +252,22 @@ def train_one(name, budget, seed, train, val, token_ids, feats, pad_id, args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-dir", required=True, type=Path, help="dir with the cached predicate parquets")
-    ap.add_argument("--out-dir", type=Path, default=None, help="default <run-dir>/rm")
+    ap.add_argument("--out-dir", type=Path, default=None, help="default <run-dir>/rm_v2")
     ap.add_argument("--model", nargs="+", default=["bt"], choices=list(FEATURES))
     ap.add_argument("--budgets", nargs="+", type=float, default=[0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
-    ap.add_argument("--single-seed-above", type=float, default=0.25,
+    ap.add_argument("--single-seed-above", type=float, default=1.0,
                     help="budgets above this run only the first seed")
     ap.add_argument("--epochs", type=float, default=2.0)
-    ap.add_argument("--min-steps", type=int, default=50, help="floor for tiny budgets")
+    ap.add_argument("--min-steps", type=int, default=0,
+                    help="floor on steps; run 1 used 50, which overfit the 1%% budget (~12 epochs)")
     ap.add_argument("--batch-size", type=int, default=16, help="pairs per optimizer step")
     ap.add_argument("--micro-batch", type=int, default=4, help="pairs per forward pass")
     ap.add_argument("--eval-batch", type=int, default=16, help="sequences per eval forward")
     ap.add_argument("--lr", type=float, default=1e-4, help="LoRA + head")
-    ap.add_argument("--feat-lr", type=float, default=1e-2, help="rule feature weights w")
+    ap.add_argument("--init-w", choices=["linear", "zero"], default="linear")
+    ap.add_argument("--linear-c", type=float, default=1.0, help="inverse L2 strength for the linear warm start")
+    ap.add_argument("--feat-lr", type=float, default=0.0, help="lr for w; 0 freezes it")
     ap.add_argument("--lora-r", type=int, default=16)
     ap.add_argument("--base-model", default=MODEL_NAME)
     ap.add_argument("--device", default="cuda")
@@ -236,7 +276,7 @@ def main():
     ap.add_argument("--log-every", type=int, default=25)
     ap.add_argument("--smoke", action="store_true", help="tiny run to check the pipeline end to end")
     args = ap.parse_args()
-    out = args.out_dir or args.run_dir / "rm"
+    out = args.out_dir or args.run_dir / "rm_v2"
     if args.smoke:
         out = out.parent / (out.name + "_smoke")
         args.budgets, args.seeds, args.min_steps, args.epochs, args.log_every = [0.01], [0], 10, 0, 5

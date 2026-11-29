@@ -8,7 +8,8 @@
 #   sbatch --array=1,3 shell_files/train_rm.sh --seeds 0 1 2 3 4     # extra flags pass through
 #
 # Finished (model, budget, seed) runs are skipped, so resubmitting after a timeout resumes.
-# Results: $RUN_DIR/rm/results_<model>.jsonl, val rewards in $RUN_DIR/rm/preds/.
+# Results: $RUN_DIR/rm_v2/results_<model>.jsonl, val rewards in $RUN_DIR/rm_v2/preds/.
+# Run 1 (joint training from w = 0) is in $RUN_DIR/rm; see the train_rm.py docstring for its flags.
 #
 # The log directory must exist before submission:
 #   mkdir -p shell_files/job_logs

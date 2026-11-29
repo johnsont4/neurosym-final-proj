@@ -35,9 +35,13 @@ def main():
 
     rows = [json.loads(l) for f in sorted(args.rm_dir.glob("results_*.jsonl")) for l in f.open()]
     df = pd.DataFrame(rows)
+    if "linear_val_acc" not in df:  # run 1 had no warm start
+        df["linear_val_acc"] = np.nan
+    df["linear_val_acc"] = df.linear_val_acc.astype(float)
     curve = (df.groupby(["model", "budget", "n_train"])
              .agg(val_acc=("val_acc", "mean"), sd=("val_acc", "std"), seeds=("seed", "count"),
-                  theta_only=("val_acc_theta_only", "mean"), minutes=("minutes", "mean"))
+                  theta_only=("val_acc_theta_only", "mean"), linear=("linear_val_acc", "mean"),
+                  minutes=("minutes", "mean"))
              .reset_index())
 
     paired = []
@@ -58,7 +62,9 @@ def main():
 
     fig, ax = plt.subplots(figsize=(5, 3.2))
     for model, g in curve.groupby("model"):
-        ax.errorbar(g.n_train, g.val_acc, yerr=g.sd.fillna(0), marker="o", ms=3, capsize=2, label=model)
+        line = ax.errorbar(g.n_train, g.val_acc, yerr=g.sd.fillna(0), marker="o", ms=3, capsize=2, label=model)
+        if g.linear.notna().any():
+            ax.plot(g.n_train, g.linear, ls=":", color=line[0].get_color(), label=f"{model} (linear only)")
     ax.set_xscale("log")
     ax.axhline(0.5, color="gray", lw=0.8, ls="--")
     ax.set_xlabel("training pairs")
@@ -71,6 +77,10 @@ def main():
     paired.to_csv(args.rm_dir / "paired.csv", index=False)
     md = ["# Reward models vs label budget\n",
           curve.pivot(index="n_train", columns="model", values="val_acc").to_markdown(floatfmt=".3f"), "",
+          "## Linear warm-start model alone (no neural training)\n",
+          curve.pivot(index="n_train", columns="model", values="linear").dropna(axis=1, how="all").to_markdown(floatfmt=".3f"), "",
+          "## r_theta only (feature term dropped at eval)\n",
+          curve.pivot(index="n_train", columns="model", values="theta_only").to_markdown(floatfmt=".3f"), "",
           "## Seed std\n", curve.pivot(index="n_train", columns="model", values="sd").to_markdown(floatfmt=".3f"), "",
           "## Paired differences (model - ref)\n", paired.to_markdown(index=False, floatfmt=".3f") if len(paired) else "none", ""]
     (args.rm_dir / "summary.md").write_text("\n".join(md))
