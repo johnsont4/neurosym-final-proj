@@ -23,7 +23,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
 from slop.data import ATTRIBUTES
-from slop.rules import BASE_RULES, response_features, sentence_rules
+from slop.rules import BASE_RULES, MIN_WORDS, response_features, sentence_rules
 
 RULES = BASE_RULES + ["slop"]
 SEED = 0
@@ -240,6 +240,7 @@ def main():
         "# Prelim results\n",
         f"Pairs: {len(train)} train, {len(val)} val (ties dropped). Responses: {len(responses)}. "
         f"Sentences: {len(s)}. Redundancy NLI pairs: {len(red)}.\n",
+        f"Fragments under {MIN_WORDS} words are dropped ({len(sentences) - len(s)} of {len(sentences)} sentences). "
         "Held-out = 5-fold out-of-fold on train + val. Irrelevant is z-scored within prompt; "
         "Restates is off for transform tasks "
         f"({responses.transform_task.mean():.1%} of responses).\n",

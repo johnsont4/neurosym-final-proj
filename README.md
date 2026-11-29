@@ -9,6 +9,7 @@ HelpSteer2-Preference.
 - `slop/` data loading, sentence splitting, predicates, soft-logic rules
 - `scripts/score_predicates.py` GPU: sentences + cached predicate scores (parquet)
 - `scripts/analyze.py` CPU: rule features, rules-only / length-only Bradley-Terry fits, ablations, attribute correlations, qualitative dump, hand-label sample
+- `scripts/annotate.py` local browser UI for hand-labeling (`python scripts/annotate.py`); labels go to `results/v2/hand_labels.jsonl`
 - `shell_files/` Blanca sbatch scripts and one-time env setup
 - `notebooks/explore.ipynb` local exploration of results (v1 vs v2, sentence browser, pair viewer, slices, hand-label P/R). Needs `results/<run>/data/*.parquet` copied from the run dir.
 
