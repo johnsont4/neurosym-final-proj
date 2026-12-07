@@ -29,10 +29,15 @@
 
 set -euo pipefail
 
-PROJECT_ROOT="/projects/tejo9855/neurosym-final-proj"
-ENV_NAME="neurosym-slop"
+PROJECT_ROOT="${PROJECT_ROOT:-${SLURM_SUBMIT_DIR:-$(pwd)}}"
+# Optional per-machine paths (gitignored); see shell_files/local.env.example.
+[ -f "$PROJECT_ROOT/shell_files/local.env" ] && source "$PROJECT_ROOT/shell_files/local.env"
+ENV_NAME="${ENV_NAME:-neurosym-slop}"
+DATA_DIR="${DATA_DIR:-$PROJECT_ROOT/data/helpsteer2}"
+RUN_ROOT="${RUN_ROOT:-$PROJECT_ROOT/runs}"
+RUN_DIR="${RUN_DIR:-$RUN_ROOT/full}"
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 ENTRYPOINT="scripts/train_rm.py"
-RUN_DIR="/pl/active/blast-data/teagan/neurosym/runs/v2"  # cached predicate parquets; rules are recomputed with current code
 
 MODELS=(bt length rules_mean rules_mean+length rules_sum rules_sum+length)
 MODEL="${MODELS[${SLURM_ARRAY_TASK_ID:-0}]}"
@@ -47,7 +52,7 @@ nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
 cd "$PROJECT_ROOT"
 
 # 2. Modules
-module load miniforge
+type module >/dev/null 2>&1 && module load miniforge || true  # CURC; drop or change elsewhere
 
 # 3. Environment
 CONDA_BASE="$(conda info --base)"
@@ -65,7 +70,6 @@ export TOKENIZERS_PARALLELISM=false
 export TRANSFORMERS_NO_TF=1
 export TRANSFORMERS_NO_FLAX=1
 export WANDB_DISABLED=true
-export HF_HOME="/scratch/alpine/$USER/hf_cache"
 export PYTHONPATH="$PROJECT_ROOT"
 
 # 6. Run. Flags in "$@" come last, so they override these defaults.

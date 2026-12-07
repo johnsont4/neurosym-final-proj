@@ -3,5 +3,31 @@ __pycache__/
 .DS_Store
 shell_files/job_logs/*
 !shell_files/job_logs/.gitkeep
+shell_files/local.env
+
+# Large or regenerable outputs. Run dirs and the HelpSteer2 copy default to these paths.
 *.parquet
-results/
+data/
+runs/
+
+# Results: commit the small CSV/Markdown outputs the paper reports, not the parquets.
+results/*
+!results/v3/
+results/v3/data/
+!results/v2/
+results/v2/*
+!results/v2/hand_label_items.csv
+!results/v2/hand_label_sample.csv
+!results/v2/hand_label_scores.csv
+!results/v2/hand_label_text.csv
+!results/v2/hand_labels.jsonl
+!results/v2/rm_v2/
+results/v2/rm_v2/preds/
+
+# Working files for the paper and slides.
+report/narrative.md
+report/slides/
+report/snippets_*.tex
+report/acl.sty
+report/acl_natbib.bst
+report/paper.tex

@@ -3,8 +3,8 @@
 # Run after score_predicates.sh finishes on the same run dir.
 #
 # Usage:
-#   sbatch shell_files/analyze.sh                                                  # $RUN_ROOT/full
-#   sbatch shell_files/analyze.sh --run-dir /pl/active/blast-data/teagan/neurosym/runs/smoke
+#   sbatch shell_files/analyze.sh                                                  # $RUN_DIR (default runs/full)
+#   sbatch shell_files/analyze.sh --run-dir "$RUN_ROOT/smoke"
 #   sbatch --dependency=afterok:<predicates job id> shell_files/analyze.sh
 #
 # The log directory must exist before submission:
@@ -23,10 +23,15 @@
 
 set -euo pipefail
 
-PROJECT_ROOT="/projects/tejo9855/neurosym-final-proj"
-ENV_NAME="neurosym-slop"
+PROJECT_ROOT="${PROJECT_ROOT:-${SLURM_SUBMIT_DIR:-$(pwd)}}"
+# Optional per-machine paths (gitignored); see shell_files/local.env.example.
+[ -f "$PROJECT_ROOT/shell_files/local.env" ] && source "$PROJECT_ROOT/shell_files/local.env"
+ENV_NAME="${ENV_NAME:-neurosym-slop}"
+DATA_DIR="${DATA_DIR:-$PROJECT_ROOT/data/helpsteer2}"
+RUN_ROOT="${RUN_ROOT:-$PROJECT_ROOT/runs}"
+RUN_DIR="${RUN_DIR:-$RUN_ROOT/full}"
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 ENTRYPOINT="scripts/analyze.py"
-RUN_ROOT="/pl/active/blast-data/teagan/neurosym/runs"
 
 # 1. Provenance
 echo "job:  ${SLURM_JOB_ID:-none} on $(hostname)"
@@ -36,7 +41,7 @@ echo "args: $*"
 cd "$PROJECT_ROOT"
 
 # 2. Modules
-module load miniforge
+type module >/dev/null 2>&1 && module load miniforge || true  # CURC; drop or change elsewhere
 
 # 3. Environment
 CONDA_BASE="$(conda info --base)"
@@ -53,4 +58,4 @@ export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export PYTHONPATH="$PROJECT_ROOT"
 
 # 6. Run. A later --run-dir in "$@" overrides the default.
-python "$ENTRYPOINT" --run-dir "$RUN_ROOT/full" "$@"
+python "$ENTRYPOINT" --run-dir "$RUN_DIR" "$@"

@@ -9,3 +9,4 @@ scipy
 pysbd
 tqdm
 tabulate
+matplotlib
